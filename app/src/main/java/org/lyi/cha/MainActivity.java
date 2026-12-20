@@ -34,7 +34,9 @@ import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -52,6 +54,14 @@ public class MainActivity extends AppCompatActivity implements TunnelAdapter.Cal
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private boolean updateChecked = false;
+    private final Set<String> changedIds = new HashSet<>();
+    private final Runnable refreshStates = () -> {
+        // 按刷新时的位置查找，避免删除隧道后刷新到相邻行。
+        for (int i = 0; i < tunnels.size(); i++) {
+            if (changedIds.contains(tunnels.get(i).id)) adapter.notifyItemChanged(i, true);
+        }
+        changedIds.clear();
+    };
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -87,13 +97,18 @@ public class MainActivity extends AppCompatActivity implements TunnelAdapter.Cal
     @Override
     protected void onResume() {
         super.onResume();
-        TunnelService.setListener(id -> main.post(() -> adapter.notifyDataSetChanged()));
+        TunnelService.setListener(id -> {
+            if (changedIds.isEmpty()) main.post(refreshStates);
+            changedIds.add(id);
+        });
         adapter.notifyDataSetChanged();
     }
 
     @Override
     protected void onPause() {
         TunnelService.setListener(null);
+        main.removeCallbacks(refreshStates);
+        changedIds.clear();
         super.onPause();
     }
 
