@@ -152,6 +152,7 @@ public class TunnelService extends Service {
         active = false;
         pendingStarts.clear();
         for (Map.Entry<String, Process> e : processes.entrySet()) {
+            stopping.put(e.getKey(), e.getValue());
             terminate(e.getValue());
             appendLog(e.getKey(), "[服务销毁] 隧道已停止");
         }
@@ -173,7 +174,7 @@ public class TunnelService extends Service {
 
         // 刚停止的旧进程还没退出时，本地端口可能尚未释放，且旧进程的读取线程
         // 还会往日志里写内容。等它彻底结束后再启动（最长约 10 秒）。
-        if (stopping.containsKey(t.id)) {
+        if (current != null || stopping.containsKey(t.id)) {
             if (attempt >= 50) {
                 pendingStarts.remove(t.id);
                 appendLog(t.id, "[错误] 旧的 cloudflared 进程迟迟未退出，已取消启动");
@@ -193,7 +194,6 @@ public class TunnelService extends Service {
         synchronized (q) {
             q.clear();
         }
-        descriptions.put(t.id, t.name + "  →  " + t.localAddress());
 
         File bin = new CloudflaredManager(this).getActiveBinary();
         if (bin == null) {
@@ -224,6 +224,7 @@ public class TunnelService extends Service {
             pb.environment().put("NO_AUTOUPDATE", "true");
             final Process p = pb.start();
             processes.put(t.id, p);
+            descriptions.put(t.id, t.name + "  →  " + t.localAddress());
 
             Thread reader = new Thread(() -> {
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
@@ -237,10 +238,12 @@ public class TunnelService extends Service {
                 } catch (InterruptedException ignored) {
                 }
                 appendLog(t.id, "[退出] cloudflared 进程已结束，退出码 " + code);
-                processes.remove(t.id, p);
-                stopping.remove(t.id, p);
-                notifyChanged(t.id);
+                // 与 stopTunnel 在主线程串行移交进程，避免退出清理早于 stopping.put。
                 main.post(() -> {
+                    processes.remove(t.id, p);
+                    stopping.remove(t.id, p);
+                    descriptions.remove(t.id);
+                    notifyChanged(t.id);
                     if (!active) return;
                     updateNotification();
                     stopIfIdle();
@@ -288,7 +291,7 @@ public class TunnelService extends Service {
     }
 
     private void stopIfIdle() {
-        if (runningCount() != 0 || !pendingStarts.isEmpty()) return;
+        if (!processes.isEmpty() || !pendingStarts.isEmpty()) return;
         // 带 startId 停止：若期间又收到了新的启动请求则不会停止，避免丢失该请求
         if (stopSelfResult(lastStartId)) {
             active = false;
