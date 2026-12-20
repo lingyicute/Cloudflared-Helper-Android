@@ -283,6 +283,7 @@ public class TunnelService extends Service {
 
     private void stopAll() {
         List<String> ids = new ArrayList<>(processes.keySet());
+        ids.addAll(pendingStarts);
         for (String id : ids) stopTunnel(id);
     }
 
