@@ -32,6 +32,7 @@ public class VersionActivity extends AppCompatActivity implements VersionAdapter
     private final List<VersionAdapter.Item> items = new ArrayList<>();
     private List<CloudflaredManager.Release> remote = new ArrayList<>();
     private LinearProgressIndicator progress;
+    private boolean fetching;
     private TextView header;
     private View root;
 
@@ -99,17 +100,23 @@ public class VersionActivity extends AppCompatActivity implements VersionAdapter
     }
 
     private void fetchRemote() {
+        if (fetching) return;
+        fetching = true;
         progress.setVisibility(View.VISIBLE);
         io.execute(() -> {
             try {
                 List<CloudflaredManager.Release> list = mgr.fetchReleases();
                 main.post(() -> {
-                    remote = list;
+                    fetching = false;
+                    if (isFinishing() || isDestroyed()) return;
                     progress.setVisibility(View.GONE);
+                    remote = list;
                     rebuild();
                 });
             } catch (Exception e) {
                 main.post(() -> {
+                    fetching = false;
+                    if (isFinishing() || isDestroyed()) return;
                     progress.setVisibility(View.GONE);
                     snack("获取在线版本列表失败: " + e.getMessage());
                 });
