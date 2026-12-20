@@ -10,6 +10,7 @@ import android.widget.TextView;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.lifecycle.Lifecycle;
+import androidx.lifecycle.LifecycleEventObserver;
 import androidx.lifecycle.LifecycleOwner;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -57,9 +58,12 @@ public class DownloadDialog {
 
         // Activity 被重建/销毁时同步关闭对话框，避免 WindowLeaked
         if (act instanceof LifecycleOwner) {
-            ((LifecycleOwner) act).getLifecycle().addObserver((androidx.lifecycle.LifecycleEventObserver) (src, event) -> {
+            Lifecycle lifecycle = ((LifecycleOwner) act).getLifecycle();
+            LifecycleEventObserver observer = (src, event) -> {
                 if (event == Lifecycle.Event.ON_DESTROY && dlg.isShowing()) dlg.dismiss();
-            });
+            };
+            dlg.setOnDismissListener(d -> lifecycle.removeObserver(observer));
+            lifecycle.addObserver(observer);
         }
 
         Handler main = new Handler(Looper.getMainLooper());
