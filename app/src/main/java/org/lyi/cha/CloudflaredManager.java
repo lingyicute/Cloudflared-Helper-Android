@@ -17,6 +17,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -281,22 +283,20 @@ public class CloudflaredManager {
                 }
                 if (listener != null) listener.onProgress(downloaded, total, speed);
             }
-        } catch (IOException e) {
-            //noinspection ResultOfMethodCallIgnored
-            tmp.delete();
-            throw e;
+
+            if (tmp.length() < 1024 * 1024) throw new IOException("下载的文件异常（大小过小），请重试");
+            if (!tmp.setExecutable(true, false)) throw new IOException("无法设置可执行权限");
+            // 同目录原子替换，保存失败时保留原有可执行文件。
+            try {
+                Files.move(tmp.toPath(), dst.toPath(), StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException e) {
+                throw new IOException("无法保存文件", e);
+            }
         } finally {
             c.disconnect();
-        }
-
-        if (tmp.length() < 1024 * 1024) {
             //noinspection ResultOfMethodCallIgnored
             tmp.delete();
-            throw new IOException("下载的文件异常（大小过小），请重试");
         }
-        if (dst.exists() && !dst.delete()) throw new IOException("无法替换旧文件");
-        if (!tmp.renameTo(dst)) throw new IOException("无法保存文件");
-        if (!dst.setExecutable(true, false)) throw new IOException("无法设置可执行权限");
         if (prefs.getString(KEY_ACTIVE, null) == null) setActiveVersion(version);
     }
 
